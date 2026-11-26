@@ -1527,7 +1527,7 @@ fn trash(
             ui.label(RichText::new("Trash is empty").color(palette.text_muted));
         }
         for (id, name) in projects {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(format!("Project: {name}")).color(palette.text_secondary));
                 if editable && restore_button(ui, &format!("project {name}")).clicked() {
                     intents.push(Intent::RestoreProject(id.clone()));
@@ -1550,7 +1550,7 @@ fn trash(
             });
         }
         for chapter in chapters {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(
                     RichText::new(format!("Chapter: {}", chapter.title))
                         .color(palette.text_secondary),
@@ -1582,7 +1582,7 @@ fn trash(
             });
         }
         for document in documents {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(document.title.as_str()).color(palette.text_secondary));
                 if editable && restore_button(ui, &document.title).clicked() {
                     intents.push(Intent::RestoreDocument(document.id.clone()));

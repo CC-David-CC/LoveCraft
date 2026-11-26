@@ -69,6 +69,37 @@ fn harness(app: ProseApp) -> Harness<'static, ProseApp> {
 }
 
 #[test]
+fn compact_project_creation_keeps_options_and_save_reachable() {
+    let store = Memory::default();
+    let app = ProseApp::with_library(ProjectLibrary::new("me".into()), Box::new(store.clone()));
+    let mut harness = harness(app);
+    harness.set_size(egui::vec2(411.0, 676.0));
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::Button, "Create project")
+        .click();
+    harness.run();
+    let format = harness
+        .get_by_role_and_label(Role::RadioButton, "Novel or story")
+        .rect();
+    let create = harness.get_by_role_and_label(Role::Button, "Create");
+    let button = create.rect();
+    assert!(format.left() >= 0.0 && format.right() <= 411.0);
+    assert!(button.left() >= 0.0 && button.right() <= 411.0 && button.bottom() <= 676.0);
+    create.click();
+    harness.run();
+
+    harness.set_size(egui::vec2(411.0, 416.0));
+    harness.run();
+    let name = harness
+        .get_by_role_and_label(Role::TextInput, "Project name")
+        .rect();
+    let save = harness.get_by_role_and_label(Role::Button, "Save").rect();
+    assert!(name.left() >= 0.0 && name.right() <= 411.0);
+    assert!(save.right() <= 411.0 && save.bottom() <= 416.0);
+}
+
+#[test]
 fn an_opened_backup_joins_the_library_which_reopens() {
     let memory = Memory::default();
     let mut app = ProseApp::with_library(
@@ -891,6 +922,58 @@ fn library_app() -> Harness<'static, ProseApp> {
     let mut harness = harness(ProseApp::with_library(library, Box::new(Memory::default())));
     harness.run();
     harness
+}
+
+#[test]
+fn a_compact_chapter_selection_returns_to_the_full_width_editor() {
+    let mut harness = library_app();
+    harness.set_size(egui::vec2(411.0, 676.0));
+    harness.run();
+    harness.get_by_label("Chapters").click();
+    harness.run();
+    harness
+        .get_by_role_and_label(Role::TreeItem, "Opening Scene")
+        .focus();
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    let editor = harness.get_by_label("Scene text").rect();
+    assert!(editor.width() >= 240.0 && editor.right() <= 411.0);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::TreeItem, "Opening Scene")
+            .is_none()
+    );
+    assert_eq!(
+        harness.state().state().view(),
+        prosecraft_ui_egui::WorkspaceView::Write
+    );
+    assert!(matches!(
+        harness.state().state().selection(),
+        Some(prosecraft_ui_egui::Selection::Document(id)) if id == "doc-1"
+    ));
+
+    harness.get_by_label("Scene text").focus();
+    harness.run();
+    assert!(harness.get_by_label("Scene text").is_focused());
+    harness.set_size(egui::vec2(411.0, 432.0));
+    harness.run();
+    assert!(harness.get_by_label("Scene text").rect().top() < 432.0);
+}
+
+#[test]
+fn a_backup_status_wraps_on_a_phone() {
+    let mut harness = library_app();
+    harness.set_size(egui::vec2(411.0, 676.0));
+    harness.run();
+    let message = "The browser didn't start the download. The current manuscript is still open. Please try Export backup again.";
+    harness.state_mut().report(message);
+    harness.run();
+    let status = harness.get_by_label(message).rect();
+    assert!(
+        status.right() <= 411.0 && status.height() > 20.0,
+        "{status:?}"
+    );
 }
 
 #[test]

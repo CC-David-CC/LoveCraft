@@ -9,7 +9,7 @@ use prosecraft_core::richtext::{ATOM, HARD_BREAK, LineKind, Mark, RichDoc};
 use crate::editing::{Draft, Intent};
 use crate::theme::Palette;
 use crate::widgets::{card, eyebrow, segmented};
-use crate::{AppState, SaveState, Selection, WorkspaceView, fonts};
+use crate::{AppState, CompactPane, SaveState, Selection, WorkspaceView, fonts};
 
 /// The writing column's widest measure, as ProseCraft's editor.
 const COLUMN: f32 = 720.0;
@@ -59,11 +59,14 @@ pub(crate) fn label_of(project: &Project, chapter_id: &str) -> String {
 /// Lays `add` out in a centred column at most `COLUMN` wide.
 fn column(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     let width = ui.available_width();
-    let inner = width.min(COLUMN);
+    if width <= COLUMN {
+        add(ui);
+        return;
+    }
     ui.horizontal(|ui| {
-        ui.add_space(((width - inner) / 2.0).max(0.0));
+        ui.add_space((width - COLUMN) / 2.0);
         ui.vertical(|ui| {
-            ui.set_width(inner);
+            ui.set_width(COLUMN);
             add(ui);
         });
     });
@@ -173,7 +176,37 @@ fn expire_status(ui: &Ui, state: &mut AppState) {
     }
 }
 
-pub(crate) fn show(ui: &mut Ui, state: &mut AppState) {
+pub(crate) fn show_compact(ui: &mut Ui, state: &mut AppState) {
+    if state.zen_hidden {
+        show(ui, state, true);
+        return;
+    }
+    if state
+        .library
+        .as_ref()
+        .is_none_or(|library| library.projects().is_empty())
+    {
+        crate::binder::show(ui, state);
+        return;
+    }
+    ui.horizontal_wrapped(|ui| {
+        for (pane, label) in [
+            (CompactPane::Chapters, "Chapters"),
+            (CompactPane::Workspace, "Workspace"),
+            (CompactPane::Progress, "Progress"),
+        ] {
+            ui.selectable_value(&mut state.compact_pane, pane, label);
+        }
+    });
+    ui.separator();
+    match state.compact_pane {
+        CompactPane::Chapters => crate::binder::show(ui, state),
+        CompactPane::Workspace => show(ui, state, true),
+        CompactPane::Progress => crate::sidebar::show(ui, state),
+    }
+}
+
+pub(crate) fn show(ui: &mut Ui, state: &mut AppState, compact: bool) {
     let palette = state.palette;
     // Set again below, in the Write view only.
     crate::split_view::set_drop_grid(ui.ctx(), None);
@@ -192,7 +225,18 @@ pub(crate) fn show(ui: &mut Ui, state: &mut AppState) {
         ui.horizontal_wrapped(|ui| {
             ui.set_max_width(ui.available_width());
             ui.add_space(16.0);
-            if let Some(index) = segmented(ui, &palette, "workspace-tab", &labels, current, 13.0) {
+            if compact {
+                for view in views.iter().copied() {
+                    let selected = state.view == view;
+                    let response = ui.selectable_value(&mut state.view, view, view.label());
+                    ui.ctx().accesskit_node_builder(response.id, |node| {
+                        node.set_role(egui::accesskit::Role::Tab);
+                        node.set_selected(selected);
+                    });
+                }
+            } else if let Some(index) =
+                segmented(ui, &palette, "workspace-tab", &labels, current, 13.0)
+            {
                 state.view = views.get(index).copied().unwrap_or_default();
             }
             if state.library.is_some() {
@@ -204,7 +248,7 @@ pub(crate) fn show(ui: &mut Ui, state: &mut AppState) {
             }
             // `toggleLeftSidebar`, `toggleRightSidebar` (not on the Storyboard) and
             // `toggleShortcuts`.
-            if state.library.is_some() && state.view != WorkspaceView::Storyboard {
+            if !compact && state.library.is_some() && state.view != WorkspaceView::Storyboard {
                 for (hidden, show, hide, text) in [
                     (
                         state.binder_hidden,
@@ -269,7 +313,9 @@ pub(crate) fn show(ui: &mut Ui, state: &mut AppState) {
                 } else {
                     palette.text_muted
                 };
-                let line = ui.label(RichText::new(&status.text).size(12.0).color(color));
+                let line = ui.add(
+                    egui::Label::new(RichText::new(&status.text).size(12.0).color(color)).wrap(),
+                );
                 // A live region: screen readers announce a new message.
                 ui.ctx().accesskit_node_builder(line.id, |node| {
                     node.set_live(egui::accesskit::Live::Polite);
@@ -734,7 +780,11 @@ fn write(
     selection: Option<&Selection>,
     edit: &mut Edit<'_>,
 ) {
-    ui.add_space(22.0);
+    ui.add_space(if ui.ctx().content_rect().width() < 600.0 {
+        12.0
+    } else {
+        22.0
+    });
     match selection {
         Some(Selection::Document(id)) => match project.document(id) {
             Some(document) => {
@@ -1806,20 +1856,32 @@ fn after_typing(
     output: &egui::text_edit::TextEditOutput,
 ) {
     *editor_rect = Some(output.response.rect);
-    if !output.response.changed() {
-        return;
-    }
-    if writing.zen {
+    let changed = output.response.changed();
+    if changed && writing.zen {
         intents.push(Intent::HideInterface);
     }
-    if writing.typewriter
-        && let Some(range) = output.cursor_range
-    {
-        let caret = output
-            .galley
-            .pos_from_cursor(range.primary)
-            .translate(output.galley_pos.to_vec2());
+    let viewport = ui.clip_rect();
+    let shrank = ui.data_mut(|data| {
+        let id = output.response.id.with("visible-height");
+        let previous = data.get_temp::<f32>(id);
+        data.insert_temp(id, viewport.height());
+        previous.is_some_and(|height| height > viewport.height())
+    });
+    let Some(range) = output.cursor_range else {
+        return;
+    };
+    let caret = output
+        .galley
+        .pos_from_cursor(range.primary)
+        .translate(output.galley_pos.to_vec2());
+    if changed && writing.typewriter {
         ui.scroll_to_rect(caret, Some(egui::Align::Center));
+    } else if output.response.has_focus()
+        && (shrank || changed || output.response.gained_focus())
+        && !viewport.contains_rect(caret)
+    {
+        // The phone keyboard can shrink the writing area below the focused scene.
+        ui.scroll_to_rect_animation(caret, None, egui::style::ScrollAnimation::none());
     }
 }
 
@@ -2612,6 +2674,56 @@ fn is_stale(draft: &Draft, document: &prosecraft_core::project::Document) -> boo
                 || (draft.source != document.content && draft.doc.to_html() != document.content)))
 }
 
+fn formatting_card(
+    ui: &mut Ui,
+    palette: &Palette,
+    collapsible: bool,
+    controls: impl FnOnce(&mut Ui),
+) {
+    if collapsible {
+        // Leave space for manuscript text even when the software keyboard is open.
+        egui::CollapsingHeader::new("Formatting").show(ui, |ui| {
+            card(palette).show(ui, controls);
+        });
+    } else {
+        card(palette).show(ui, controls);
+    }
+}
+
+fn scene_title(
+    ui: &mut Ui,
+    palette: &Palette,
+    chapter: Option<&ChapterView<'_>>,
+    draft: &mut Draft,
+    now: f64,
+    intents: &mut Vec<Intent>,
+) {
+    if let Some(chapter) = chapter {
+        chapter_title(
+            ui,
+            palette,
+            &chapter.id,
+            &chapter.label,
+            &chapter.title,
+            intents,
+        );
+    } else {
+        let title = ui.add(
+            egui::TextEdit::singleline(&mut draft.title)
+                .font(fonts::serif(38.0))
+                .text_color(palette.text_heading)
+                .frame(egui::Frame::NONE)
+                .hint_text("Untitled scene")
+                .desired_width(f32::INFINITY),
+        );
+        name_field(ui, &title, "Scene title");
+        if title.changed() {
+            draft.title_dirty = true;
+            draft.changed_at = now;
+        }
+    }
+}
+
 /// The editor: the scene's title, ProseCraft's toolbar, and its formatted text.
 fn editor(
     ui: &mut Ui,
@@ -2648,31 +2760,9 @@ fn editor(
         return;
     };
     // In the chapter view the title is the chapter's (scenes are renamed in the binder).
-    if let Some(chapter) = &chapter {
-        chapter_title(
-            ui,
-            palette,
-            &chapter.id,
-            &chapter.label,
-            &chapter.title,
-            edit.intents,
-        );
-    } else {
-        let title = ui.add(
-            egui::TextEdit::singleline(&mut draft.title)
-                .font(fonts::serif(38.0))
-                .text_color(palette.text_heading)
-                .frame(egui::Frame::NONE)
-                .hint_text("Untitled scene")
-                .desired_width(f32::INFINITY),
-        );
-        name_field(ui, &title, "Scene title");
-        if title.changed() {
-            draft.title_dirty = true;
-            draft.changed_at = now;
-        }
-    }
-    ui.add_space(10.0);
+    let phone_width = ui.ctx().content_rect().width() < 600.0;
+    scene_title(ui, palette, chapter.as_ref(), draft, now, edit.intents);
+    ui.add_space(if phone_width { 4.0 } else { 10.0 });
     crate::story_data::show(
         ui,
         palette,
@@ -2776,9 +2866,7 @@ fn editor(
         (draft, document, screenplay),
         (edit.markdown_forced, edit.markdown_switch),
     );
-    // ProseCraft's formatting toolbar; it wraps onto more rows in a narrow column rather than
-    // widening the column past the window.
-    card(palette).show(ui, |ui| {
+    formatting_card(ui, palette, phone_width, |ui| {
         ui.horizontal_wrapped(|ui| {
             let current = draft.doc.kind_at(cursor);
             // A nested list item shows as its list's style.

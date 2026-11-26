@@ -41,90 +41,103 @@ pub(crate) fn show(ui: &mut Ui, state: &mut AppState) {
     let mut open = true;
     let mut save = false;
     let mut manage = false;
+    let viewport = ui.ctx().content_rect().size();
+    let width = (viewport.x - 32.0).clamp(1.0, 440.0);
+    let height = (viewport.y - 64.0).clamp(1.0, 390.0);
     egui::Window::new("Project Settings")
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
-        .fixed_size(egui::vec2(440.0, 390.0))
+        .fixed_size(egui::vec2(width, height))
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .show(ui.ctx(), |ui| {
-            ui.label(
-                RichText::new("Project details")
-                    .strong()
-                    .color(palette.text_heading),
-            );
-            ui.label(
-                RichText::new("Set the title and author shown in your workspace")
-                    .size(12.0)
-                    .color(palette.text_muted),
-            );
-            ui.add_space(8.0);
-            let label = ui.label(
-                RichText::new("Project name")
-                    .size(12.0)
-                    .color(palette.text_secondary),
-            );
-            let name = ui
-                .add(
-                    egui::TextEdit::singleline(&mut draft.name)
-                        .char_limit(100)
-                        .desired_width(f32::INFINITY),
-                )
-                .labelled_by(label.id);
-            if std::mem::take(&mut draft.focus) {
-                name.request_focus();
-            }
-            ui.add_space(6.0);
-            let label = ui.label(
-                RichText::new("Author name")
-                    .size(12.0)
-                    .color(palette.text_secondary),
-            );
-            ui.add(
-                egui::TextEdit::singleline(&mut draft.author)
-                    .char_limit(100)
-                    .desired_width(f32::INFINITY),
-            )
-            .labelled_by(label.id);
-            ui.add_space(6.0);
-            ui.label(
-                RichText::new("Project type")
-                    .size(12.0)
-                    .color(palette.text_secondary),
-            );
-            let current = if draft.screenplay {
-                "Screenplay"
-            } else {
-                "Novel"
-            };
-            let mut screenplay = draft.screenplay;
-            let combo = craft_ui::ComboBox::from_id_salt("project-type")
-                .selected_text(current)
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut screenplay, false, "Novel");
-                    ui.selectable_value(&mut screenplay, true, "Screenplay");
-                });
-            ui.ctx().accesskit_node_builder(combo.response.id, |node| {
-                node.set_label("Project type");
-                node.set_value(current);
-            });
-            draft.screenplay = screenplay;
-            ui.label(
-                RichText::new("Existing scenes keep their format; new scenes use the new type.")
-                    .size(12.0)
-                    .color(palette.text_muted),
-            );
-            ui.add_space(10.0);
-            ui.label(RichText::new("Labels").strong().color(palette.text_heading));
-            ui.label(
-                RichText::new("Rename, recolour or remove the labels used on scenes and chapters")
-                    .size(12.0)
-                    .color(palette.text_muted),
-            );
-            manage = ui.button("Manage labels…").clicked();
-            ui.add_space(10.0);
+            let enter = egui::ScrollArea::vertical()
+                .max_height((height - 44.0).max(1.0))
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new("Project details")
+                            .strong()
+                            .color(palette.text_heading),
+                    );
+                    ui.label(
+                        RichText::new("Set the title and author shown in your workspace")
+                            .size(12.0)
+                            .color(palette.text_muted),
+                    );
+                    ui.add_space(8.0);
+                    let label = ui.label(
+                        RichText::new("Project name")
+                            .size(12.0)
+                            .color(palette.text_secondary),
+                    );
+                    let name = ui
+                        .add(
+                            egui::TextEdit::singleline(&mut draft.name)
+                                .char_limit(100)
+                                .desired_width(f32::INFINITY),
+                        )
+                        .labelled_by(label.id);
+                    if std::mem::take(&mut draft.focus) {
+                        name.request_focus();
+                    }
+                    ui.add_space(6.0);
+                    let label = ui.label(
+                        RichText::new("Author name")
+                            .size(12.0)
+                            .color(palette.text_secondary),
+                    );
+                    ui.add(
+                        egui::TextEdit::singleline(&mut draft.author)
+                            .char_limit(100)
+                            .desired_width(f32::INFINITY),
+                    )
+                    .labelled_by(label.id);
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new("Project type")
+                            .size(12.0)
+                            .color(palette.text_secondary),
+                    );
+                    let current = if draft.screenplay {
+                        "Screenplay"
+                    } else {
+                        "Novel"
+                    };
+                    let mut screenplay = draft.screenplay;
+                    let combo = craft_ui::ComboBox::from_id_salt("project-type")
+                        .selected_text(current)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut screenplay, false, "Novel");
+                            ui.selectable_value(&mut screenplay, true, "Screenplay");
+                        });
+                    ui.ctx().accesskit_node_builder(combo.response.id, |node| {
+                        node.set_label("Project type");
+                        node.set_value(current);
+                    });
+                    draft.screenplay = screenplay;
+                    ui.label(
+                        RichText::new(
+                            "Existing scenes keep their format; new scenes use the new type.",
+                        )
+                        .size(12.0)
+                        .color(palette.text_muted),
+                    );
+                    ui.add_space(10.0);
+                    ui.label(RichText::new("Labels").strong().color(palette.text_heading));
+                    ui.label(
+                        RichText::new(
+                            "Rename, recolour or remove the labels used on scenes and chapters",
+                        )
+                        .size(12.0)
+                        .color(palette.text_muted),
+                    );
+                    manage = ui.button("Manage labels…").clicked();
+                    ui.add_space(10.0);
+                    name.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                })
+                .inner;
             ui.separator();
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(
                     RichText::new("Project details are saved on this device.")
                         .size(12.0)
@@ -135,9 +148,7 @@ pub(crate) fn show(ui: &mut Ui, state: &mut AppState) {
                     save = ui
                         .add_enabled(ready, egui::Button::new(RichText::new("Save").strong()))
                         .clicked()
-                        || (ready
-                            && name.lost_focus()
-                            && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                        || (ready && enter);
                 });
             });
         });

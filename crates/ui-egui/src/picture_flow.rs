@@ -207,11 +207,20 @@ fn words_before(row: &PlacedRow, at: usize) -> f32 {
         return 0.0;
     };
     let first = row.glyphs.first().map_or(0.0, |g| g.pos.x);
-    if row.rtl_paragraph {
+    let words = if row.rtl_paragraph {
         row.size.x - glyph.pos.x
     } else {
         glyph.pos.x + glyph.advance_width - first
-    }
+    };
+    // egui measures the spaces after the anchor before it can break the row there.
+    let spaces: f32 = row
+        .glyphs
+        .iter()
+        .skip(at + 1)
+        .take_while(|glyph| glyph.chr == ' ')
+        .map(|glyph| glyph.advance_width)
+        .sum();
+    words + spaces
 }
 
 /// The text's paragraphs, as egui splits them to lay them out (the `\n` between them left out;

@@ -305,6 +305,14 @@ struct Locked {
     focus: bool,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum CompactPane {
+    Chapters,
+    #[default]
+    Workspace,
+    Progress,
+}
+
 /// Everything the panes and views draw from.
 #[derive(Default)]
 pub struct AppState {
@@ -371,6 +379,7 @@ pub struct AppState {
     /// ProseCraft's Chapters and Progress toggles: the binder and the progress sidebar hidden.
     binder_hidden: bool,
     sidebar_hidden: bool,
+    compact_pane: CompactPane,
     /// The split view panes' editors.
     tiles: split_view::Tiles,
     /// The Network view's filters, selection, layout and open character card.
@@ -563,6 +572,7 @@ impl AppState {
     fn select(&mut self, selection: Selection) {
         self.selection = Some(selection);
         self.view = WorkspaceView::Write;
+        self.compact_pane = CompactPane::Workspace;
     }
 
     fn set_library(&mut self, library: Library, status: String, error: bool) {
@@ -571,6 +581,7 @@ impl AppState {
         self.active = 0;
         self.selection = None;
         self.view = WorkspaceView::Outline;
+        self.compact_pane = CompactPane::Workspace;
     }
 }
 
@@ -2787,6 +2798,46 @@ impl ProseApp {
         }
     }
 
+    fn show_docked_panes(&mut self, ui: &mut Ui) {
+        let states = self.pane_states.clone();
+        let palette = self.state.palette;
+        let frame = egui::Frame::new()
+            .fill(palette.sidebar_bg)
+            .stroke(egui::Stroke::new(1.0, palette.border));
+        // The Storyboard has no sidebar toggles. Zen and focus mode hide both panes.
+        let storyboard = self.state.view == WorkspaceView::Storyboard;
+        let shown: Vec<Pane> = self
+            .open
+            .iter()
+            .copied()
+            .filter(|_| !self.state.zen_hidden)
+            .filter(|p| storyboard || !(*p == Pane::Binder && self.state.binder_hidden))
+            .filter(|p| storyboard || !(*p == Pane::Sidebar && self.state.sidebar_hidden))
+            .collect();
+        let output = PaneHost::new(Id::unique("prosecraft-panes"))
+            .frame(frame)
+            .body_margin(egui::Margin::symmetric(18, 16))
+            .show(
+                ui,
+                &shown,
+                |pane| states.get(pane).copied(),
+                &mut self.state,
+            );
+        for request in output.requests {
+            let pane = *request.pane();
+            let state = self
+                .pane_states
+                .entry(pane)
+                .or_insert_with(|| self.state.default_state(&pane));
+            match request {
+                PaneRequest::Resize(_, size) => state.size = Some(size),
+                PaneRequest::Place(_, place) => state.place = place,
+                PaneRequest::FloatRect(_, rect) => state.float_rect = Some(rect),
+                PaneRequest::Close(_) | PaneRequest::Focus(_) | PaneRequest::Before(..) => {}
+            }
+        }
+    }
+
     /// Draws the app into `ui`.
     pub fn show(&mut self, ui: &mut Ui) {
         if !self.ready {
@@ -2840,46 +2891,22 @@ impl ProseApp {
             }
         }
 
-        let states = self.pane_states.clone();
-        let palette = self.state.palette;
-        let frame = egui::Frame::new()
-            .fill(palette.sidebar_bg)
-            .stroke(egui::Stroke::new(1.0, palette.border));
         self.menu_bar(ui);
         self.app_shortcuts(ui.ctx());
         self.writing_modes(ui.ctx());
-        // Zen and focus mode hide the panes around the text.
-        // Zen and focus mode hide both; the toggles hide each (not on the Storyboard, which
-        // has no toggles).
-        let storyboard = self.state.view == WorkspaceView::Storyboard;
-        let shown: Vec<Pane> = self
-            .open
-            .iter()
-            .copied()
-            .filter(|_| !self.state.zen_hidden)
-            .filter(|p| storyboard || !(*p == Pane::Binder && self.state.binder_hidden))
-            .filter(|p| storyboard || !(*p == Pane::Sidebar && self.state.sidebar_hidden))
-            .collect();
-        let open = &shown;
-        let output = PaneHost::new(Id::unique("prosecraft-panes"))
-            .frame(frame)
-            .body_margin(egui::Margin::symmetric(18, 16))
-            .show(ui, open, |pane| states.get(pane).copied(), &mut self.state);
-        for request in output.requests {
-            let pane = *request.pane();
-            let state = self
-                .pane_states
-                .entry(pane)
-                .or_insert_with(|| self.state.default_state(&pane));
-            match request {
-                PaneRequest::Resize(_, size) => state.size = Some(size),
-                PaneRequest::Place(_, place) => state.place = place,
-                PaneRequest::FloatRect(_, rect) => state.float_rect = Some(rect),
-                PaneRequest::Close(_) | PaneRequest::Focus(_) | PaneRequest::Before(..) => {}
-            }
+        // The two docks need 580 points before the writing area gets any space.
+        let compact = ui.ctx().content_rect().width() < 900.0;
+        if !compact {
+            self.show_docked_panes(ui);
         }
         self.apply_theme(ui.ctx());
-        egui::CentralPanel::default().show(ui, |ui| views::show(ui, &mut self.state));
+        egui::CentralPanel::default().show(ui, |ui| {
+            if compact {
+                views::show_compact(ui, &mut self.state);
+            } else {
+                views::show(ui, &mut self.state, false);
+            }
+        });
         settings::show(ui, &mut self.state);
         self.wiki_windows(ui.ctx());
         starter::show(ui, &mut self.state);

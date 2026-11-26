@@ -196,17 +196,22 @@ pub(crate) fn show(ui: &mut Ui, state: &mut AppState) {
     let mut open = true;
     let mut create = false;
     let mut cancel = false;
+    let viewport = ui.ctx().content_rect().size();
+    let width = (viewport.x - 32.0).clamp(1.0, 560.0);
+    let body_height = (viewport.y - 120.0).clamp(1.0, 560.0);
+    let content_width = (width - 20.0).max(1.0);
+    let module_columns = if content_width >= 540.0 { 2 } else { 1 };
     egui::Window::new("Start from")
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
         // A fixed size: an auto-sized, centred window drifts while it grows, under the pointer.
-        .fixed_size(egui::vec2(560.0, 640.0))
+        .fixed_size(egui::vec2(width, body_height + 80.0))
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .show(ui.ctx(), |ui| {
-            ui.set_width(540.0);
+            ui.set_width(content_width);
             egui::ScrollArea::vertical()
-                .max_height(560.0)
+                .max_height(body_height)
                 .show(ui, |ui| {
                     heading(
                         ui,
@@ -329,7 +334,7 @@ pub(crate) fn show(ui: &mut Ui, state: &mut AppState) {
                     );
                     ui.add_space(4.0);
                     egui::Grid::new("starter-modules")
-                        .num_columns(2)
+                        .num_columns(module_columns)
                         .spacing([8.0, 6.0])
                         .show(ui, |ui| {
                             for (index, module) in modules.iter().enumerate() {
@@ -340,7 +345,7 @@ pub(crate) fn show(ui: &mut Ui, state: &mut AppState) {
                                             on,
                                             RichText::new(&module.label).strong(),
                                         )
-                                        .min_size(egui::vec2(260.0, 26.0)),
+                                        .min_size(egui::vec2(content_width.min(260.0), 26.0)),
                                     )
                                     .on_hover_text(&module.description);
                                 let (label, description) =
@@ -358,7 +363,7 @@ pub(crate) fn show(ui: &mut Ui, state: &mut AppState) {
                                 if button.clicked() {
                                     draft.toggle_module(&module.id);
                                 }
-                                if index % 2 == 1 {
+                                if (index + 1).is_multiple_of(module_columns) {
                                     ui.end_row();
                                 }
                             }
@@ -376,7 +381,7 @@ pub(crate) fn show(ui: &mut Ui, state: &mut AppState) {
                         for folder in &extras {
                             let on = draft.included(folder);
                             let pages = if folder.pages.is_empty() { "Empty folder".to_owned() } else { folder.pages.iter().map(|p| p.title.as_str()).collect::<Vec<_>>().join(" · ") };
-                            let button = ui.add(egui::Button::selectable(on, RichText::new(&folder.name).strong()).min_size(egui::vec2(260.0, 26.0))).on_hover_text(&pages);
+                            let button = ui.add(egui::Button::selectable(on, RichText::new(&folder.name).strong()).min_size(egui::vec2(content_width.min(260.0), 26.0))).on_hover_text(&pages);
                             let (label, description) = (folder.name.clone(), pages.clone());
                             ui.ctx().accesskit_node_builder(button.id, move |node| {
                                 node.set_role(egui::accesskit::Role::Button);
@@ -391,7 +396,7 @@ pub(crate) fn show(ui: &mut Ui, state: &mut AppState) {
                     }
                     // "Save as my template".
                     ui.add_space(8.0);
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         let name = ui.add(egui::TextEdit::singleline(&mut draft.template_name).hint_text("Template name").desired_width(220.0));
                         crate::views::name_field(ui, &name, "Template name");
                         let ready = !draft.template_name.trim().is_empty();

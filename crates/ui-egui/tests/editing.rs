@@ -1993,9 +1993,11 @@ fn the_label_filter_project_trash_and_converting_from_the_binder() {
     harness.get_by_label_contains("Trash (").click();
     harness.run();
     harness.get_by_label_contains("Project: The Lighthouse");
-    harness
-        .get_by_role_and_label(Role::Button, "Restore project The Lighthouse 🌊 Keeper")
-        .click();
+    let restore =
+        harness.get_by_role_and_label(Role::Button, "Restore project The Lighthouse 🌊 Keeper");
+    let binder = harness.get_by_role_and_label(Role::Pane, "Binder").rect();
+    assert!(restore.rect().right() <= binder.right());
+    restore.click();
     harness.run_steps(12);
     assert!(!trashed(&memory, "project-1"));
 }
