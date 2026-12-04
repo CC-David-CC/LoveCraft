@@ -263,6 +263,7 @@ mod web {
             .and_then(|w| w.navigator().user_agent().ok())
             .unwrap_or_default();
         app.set_platform(prosecraft_ui_egui::Platform {
+            project_links: !browser::is_webos(),
             os: prosecraft_core::about::summarize_user_agent(&agent),
             storage: "IndexedDB".into(),
         });

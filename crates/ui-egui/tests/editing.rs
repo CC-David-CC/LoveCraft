@@ -1280,6 +1280,28 @@ fn an_encrypted_backup_is_exported_with_a_passphrase() {
 }
 
 #[test]
+fn hosted_about_keeps_the_license_credit_and_local_diagnostics() {
+    let (mut harness, _) = app();
+    harness
+        .state_mut()
+        .set_platform(prosecraft_ui_egui::Platform {
+            project_links: false,
+            ..Default::default()
+        });
+    harness
+        .get_by_label(&format!("About {}", prosecraft_core::about::APP_NAME))
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label(prosecraft_core::about::ORIGINAL_URL)
+            .is_none()
+    );
+    harness.get_by_label("https://github.com/citation-style-language/styles");
+    harness.get_by_label("Copy diagnostics");
+}
+
+#[test]
 fn the_about_window_reports_the_setup_and_never_the_writing() {
     let (mut harness, _memory) = app();
     harness

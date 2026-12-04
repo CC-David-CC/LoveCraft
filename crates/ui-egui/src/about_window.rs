@@ -19,6 +19,7 @@ pub(crate) struct About {
 pub struct Platform {
     pub os: String,
     pub storage: String,
+    pub project_links: bool,
 }
 
 impl Default for Platform {
@@ -34,6 +35,7 @@ impl Default for Platform {
         Self {
             os: format!("{os}, egui"),
             storage: "library file".into(),
+            project_links: true,
         }
     }
 }
@@ -102,7 +104,7 @@ pub(crate) fn show(ctx: &egui::Context, state: &mut AppState) {
             ui.label(RichText::new(format!("Version {}", about::VERSION)).strong().color(palette.text_heading));
             ui.label(muted(&format!("Licensed under the {} license", about::LICENSE)));
             ui.add(egui::Label::new(muted(&about::credit_line())).wrap());
-            if ui.link(about::ORIGINAL_URL).clicked() {
+            if state.platform.project_links && ui.link(about::ORIGINAL_URL).clicked() {
                 url = Some(about::ORIGINAL_URL.to_owned());
             }
             ui.add_space(10.0);

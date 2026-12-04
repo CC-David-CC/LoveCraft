@@ -282,12 +282,34 @@ pub fn read_dropped<T: 'static>(
     });
 }
 
-/// Saves `bytes` as a download named `file_name`.
+pub(crate) fn is_webos() -> bool {
+    window()
+        .and_then(|w| w.location().search().ok())
+        .is_some_and(|s| {
+            s.trim_start_matches('?')
+                .split('&')
+                .any(|part| part == "webos")
+        })
+}
+
+/// A backup exported from WebOS goes to Files. Other exports are device downloads.
 pub fn download(file_name: &str, bytes: &[u8], media_type: &str) -> Result<(), JsValue> {
     let document = window()
         .and_then(|w| w.document())
         .ok_or_else(|| JsValue::from_str("no document"))?;
     let array = js_sys::Uint8Array::from(bytes);
+    if is_webos() && file_name.to_ascii_lowercase().ends_with(".prosecraft") {
+        let w = window().ok_or_else(|| JsValue::from_str("no window"))?;
+        if let Some(parent) = w.parent()? {
+            if parent != w {
+                let packet = js_sys::Object::new();
+                js_sys::Reflect::set(&packet, &"type".into(), &"prosecraft-rs:save-as".into())?;
+                js_sys::Reflect::set(&packet, &"name".into(), &file_name.into())?;
+                js_sys::Reflect::set(&packet, &"bytes".into(), &array.buffer())?;
+                return parent.post_message(&packet, &w.location().origin()?);
+            }
+        }
+    }
     let parts = js_sys::Array::of1(&array);
     let options = web_sys::BlobPropertyBag::new();
     options.set_type(media_type);
